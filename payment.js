@@ -37,7 +37,7 @@ function updateMethod() {
 function validateAmount() {
 	const amount = Number(paymentAmount.value);
 	if (!Number.isInteger(amount) || amount < 1 || amount > 500) {
-		throw new Error(selectedMethod() === 'wave' ? 'Choose an amount from D1 to D500.' : 'Choose an amount from $1 to $500.');
+		throw new Error(selectedMethod() === 'wave' ? 'Choose an amount from D2 to D500.' : 'Choose an amount from $1 to $500.');
 	}
 	return amount;
 }
@@ -148,6 +148,6 @@ document.querySelector('#start-card-payment').addEventListener('click', async (e
 const query = new URLSearchParams(window.location.search);
 if (query.has('amount')) paymentAmount.value = query.get('amount');
 if (query.has('name')) donorName.value = query.get('name');
-if (query.get('result') === 'returned') feedback.textContent = 'Stripe returned you to GoodCut. Your donation is counted after Stripe confirms payment.';
+if (query.get('result') === 'returned') feedback.textContent = 'Stripe returned you to GamCut. Your donation is counted after Stripe confirms payment.';
 if (query.get('result') === 'cancelled') feedback.textContent = 'Card checkout was cancelled. You can choose another method.';
 loadPaymentOptions();

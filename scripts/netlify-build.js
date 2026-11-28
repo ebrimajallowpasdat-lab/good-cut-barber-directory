@@ -6,14 +6,17 @@ const output = path.join(root, 'dist');
 const publicFiles = [
   'Contact.html',
   'add.html',
-  'goodcut-logo.svg',
+  'gamcut-logo.svg',
   'index.html',
   'javascript.js',
   'payment.html',
   'payment.js',
+  'portfolio.html',
+  'portfolio.js',
   'review.html',
   'review.js',
-  'style.css'
+  'style.css',
+  'Unknown.jpg'
 ];
 
 fs.rmSync(output, { recursive: true, force: true });

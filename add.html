@@ -4,8 +4,9 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="theme-color" content="#f6f4ef">
-	<meta name="description" content="Join GoodCut and introduce your barber salon to the neighborhood.">
-	<title>Join the lineup — GoodCut</title>
+	<meta name="description" content="Join GamCut and introduce your barber shop to the neighborhood.">
+	<title>Join the lineup — GamCut</title>
+	<link rel="icon" href="gamcut-logo.svg" type="image/svg+xml">
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -14,7 +15,7 @@
 </head>
 <body class="signup-page">
 	<header class="site-header">
-		<a class="wordmark" href="index.html" aria-label="GoodCut home"><span class="brand-mark">g</span> goodcut<span class="wordmark-period">.</span></a>
+		<a class="wordmark" href="index.html" aria-label="GamCut home"><span class="brand-mark">G</span> GamCut<span class="wordmark-period">.</span></a>
 		<nav class="main-nav" aria-label="Main navigation"><a href="index.html#directory">Find a barber</a><a href="index.html#community">Community</a><a href="Contact.html">Feedback</a></nav>
 		<a class="button button-dark header-cta" href="index.html">Back to the lineup <span aria-hidden="true">↗</span></a>
 	</header>
@@ -26,7 +27,7 @@
 			<div class="signup-aside-bottom"><span class="aside-mark">✳</span><span>Independent by nature.<br>Better together.</span></div>
 		</aside>
 		<section class="signup-form-wrap">
-			<div class="signup-form-heading"><p class="eyebrow">YOUR GOODCUT PROFILE</p><h2>Introduce yourself.</h2><p>Tell the neighborhood a little about your salon. You can update these details later.</p></div>
+			<div class="signup-form-heading"><p class="eyebrow">YOUR GAMCUT PROFILE</p><h2>Introduce yourself.</h2><p>Tell the neighborhood a little about your shop. Your listing appears after review.</p></div>
 			<form id="barber-form" class="barber-form">
 				<div class="form-row">
 					<div class="form-field"><label for="barber-name">Your name <span>*</span></label><input id="barber-name" name="name" required maxlength="80" autocomplete="name" placeholder="e.g. Lamin Jallow"></div>
@@ -35,6 +36,10 @@
 				<div class="form-field"><label for="barber-city">Neighborhood and region <span>*</span></label><input id="barber-city" name="city" required maxlength="100" placeholder="e.g. Brikama, Jamisa"></div>
 				<div class="form-field"><label for="barber-specialties">Specialties <span>*</span></label><input id="barber-specialties" name="specialties" required maxlength="350" placeholder="Fades, beard trims, natural hair"></div>
 				<div class="form-field"><label for="barber-phone">Contact phone number <span>*</span></label><input id="barber-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="20" pattern="[+0-9() .-]{7,20}" placeholder="+220 123 4567"><small>Customers will use this number to contact you.</small></div>
+				<div class="form-row">
+					<div class="form-field"><label for="barber-account-email">Account email <span>*</span></label><input id="barber-account-email" name="accountEmail" type="email" required maxlength="254" autocomplete="email" placeholder="you@example.com"></div>
+					<div class="form-field"><label for="barber-password">Password <span>*</span></label><input id="barber-password" name="password" type="password" required minlength="12" maxlength="200" autocomplete="new-password" placeholder="At least 12 characters"><small>Use a unique password. Posting unlocks after approval.</small></div>
+				</div>
 
 				<div class="form-field"><label for="barber-bio">About your Salon <span class="optional-tag">optional</span></label><textarea id="barber-bio" name="bio" maxlength="600" rows="3" placeholder="A few words about your work"></textarea></div>
 				<div class="form-row">
@@ -44,11 +49,32 @@
 				<div class="trap-field" aria-hidden="true"><label for="website">Leave this field empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
 				<p class="form-feedback" id="barber-feedback" aria-live="polite"></p>
 				<button class="button button-orange form-submit" type="submit">Add me to the lineup <span aria-hidden="true">→</span></button>
-				<p class="form-legal">Profiles are reviewed before they appear in the public directory.</p>
+				<p class="form-legal">Profiles are reviewed before they appear in the public directory. GamCut may call the listed business number to confirm it reaches the barber or shop. A “Contact checked” badge means the contact was checked; it is not a license or identity certification. Do not send government ID.</p>
 			</form>
+			<section class="barber-management" aria-labelledby="barber-login-title">
+				<div class="signup-form-heading"><p class="eyebrow">ALREADY ON GAMCUT?</p><h2 id="barber-login-title">Manage your profile.</h2><p>Sign in after your listing has been approved to share your latest work.</p></div>
+				<form id="barber-login-form" class="barber-login-form">
+					<label for="barber-login-email">Account email</label><input id="barber-login-email" name="email" type="email" required autocomplete="username">
+					<label for="barber-login-password">Password</label><input id="barber-login-password" name="password" type="password" required autocomplete="current-password">
+					<p class="form-feedback" id="barber-login-feedback" role="status" aria-live="polite"></p>
+					<button class="button button-dark" type="submit">Sign in <span aria-hidden="true">→</span></button>
+				</form>
+				<div id="barber-dashboard" class="barber-dashboard" hidden>
+					<div class="pending-heading"><h3>Welcome, <span id="barber-dashboard-name"></span></h3><button id="barber-logout" class="button button-dark" type="button">Sign out</button></div>
+					<p><a id="barber-own-portfolio" class="text-link" href="index.html">View your public portfolio ↗</a></p>
+					<form id="portfolio-post-form" class="portfolio-post-form">
+						<label for="portfolio-photo">Share a photo of your work <span>*</span></label><input id="portfolio-photo" type="file" accept="image/jpeg,image/png,image/webp" required>
+						<small>JPEG, PNG, or WebP up to 2 MB. Only post photos you have permission to share.</small>
+						<label for="portfolio-caption">Caption <span class="optional-tag">optional</span></label><textarea id="portfolio-caption" maxlength="500" rows="3" placeholder="Tell people about this cut"></textarea>
+						<p class="form-feedback" id="portfolio-post-feedback" role="status" aria-live="polite"></p>
+						<button class="button button-orange" type="submit">Post to portfolio <span aria-hidden="true">→</span></button>
+					</form>
+					<div id="barber-own-posts" class="barber-own-posts"></div>
+				</div>
+			</section>
 		</section>
 	</main>
-	<footer class="site-footer signup-footer"><a class="wordmark footer-wordmark" href="index.html"><span class="brand-mark">g</span> goodcut<span class="wordmark-period">.</span></a><p>Made for the neighborhood Salon.</p><a href="index.html#directory">Meet the lineup <span aria-hidden="true">↗</span></a>
+	<footer class="site-footer signup-footer"><a class="wordmark footer-wordmark" href="index.html"><span class="brand-mark">G</span> GamCut<span class="wordmark-period">.</span></a><p>Made for the neighborhood barber.</p><a href="index.html#directory">Meet the lineup <span aria-hidden="true">↗</span></a>
 	<br>
 &copy Pasidat Hope Production | &copy; 2027</footer>
 </body>

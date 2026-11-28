@@ -1,5 +1,5 @@
 const API = '/api';
-const logoImage = '/goodcut-logo.svg';
+const logoImage = '/Unknown.jpg';
 
 const grid = document.querySelector('#barber-grid');
 let barbers = [];
@@ -22,6 +22,27 @@ function imageFor(barber) {
 	return barber.imageUrl || logoImage;
 }
 
+function followedBarberIds() {
+	try {
+		const ids = JSON.parse(localStorage.getItem('gamcut-following') || '[]');
+		return Array.isArray(ids) ? ids.map(Number).filter(Number.isFinite) : [];
+	}
+	catch { return []; }
+}
+
+function isFollowing(barberId) {
+	return followedBarberIds().includes(Number(barberId));
+}
+
+function getFollowerKey() {
+	let key = localStorage.getItem('gamcut-follower-key');
+	if (!key) {
+		key = crypto.randomUUID();
+		localStorage.setItem('gamcut-follower-key', key);
+	}
+	return key;
+}
+
 function renderBarbers() {
 	if (!grid) return;
 	const sort = document.querySelector('#sort-select')?.value || 'rating';
@@ -34,14 +55,14 @@ function renderBarbers() {
 	document.querySelector('#empty-state').hidden = filtered.length > 0;
 	grid.innerHTML = filtered.map((barber, index) => `
 		<article class="barber-card" style="--card-order:${index}">
-			<div class="barber-photo-wrap"><img class="barber-photo${barber.imageUrl ? '' : ' barber-photo-placeholder'}" src="${escapeHtml(imageFor(barber))}" alt="${barber.imageUrl ? `${escapeHtml(barber.name)}'s profile photo` : 'GoodCut logo'}" loading="lazy"><span class="photo-index">${String(index + 1).padStart(2, '0')}</span></div>
-			<div class="barber-card-body"><div class="barber-title-line"><div><h3>${escapeHtml(barber.name)}</h3><p class="shop-name">${escapeHtml(barber.shopName || 'Independent barber')}</p></div><span class="rating"><span>★</span> ${barber.rating ? Number(barber.rating).toFixed(1) : 'New'}</span></div>
+			<a class="barber-profile-open" href="portfolio.html?id=${encodeURIComponent(barber.id)}" aria-label="View ${escapeHtml(barber.name)}'s portfolio"><div class="barber-photo-wrap"><img class="barber-photo${barber.imageUrl ? '' : ' barber-photo-placeholder'}" src="${escapeHtml(imageFor(barber))}" alt="${barber.imageUrl ? `${escapeHtml(barber.name)}'s profile photo` : 'GamCut logo'}" loading="lazy"><span class="photo-index">VIEW PORTFOLIO ↗</span></div></a>
+			<div class="barber-card-body"><div class="barber-title-line"><div><h3><a href="portfolio.html?id=${encodeURIComponent(barber.id)}">${escapeHtml(barber.name)}</a>${barber.contactVerified ? '<span class="verified-badge" title="GamCut checked this barber’s contact details">Contact checked</span>' : ''}</h3><p class="shop-name">${escapeHtml(barber.shopName || 'Independent barber')}</p></div><span class="rating"><span>★</span> ${barber.rating ? Number(barber.rating).toFixed(1) : 'New'}</span></div>
 				<p class="barber-location"><span aria-hidden="true">⌖</span> ${escapeHtml(barber.city)} <span class="review-count">· ${barber.reviewCount} ${barber.reviewCount === 1 ? 'review' : 'reviews'}</span></p>
 				<div class="specialty-list">${(barber.specialties || []).slice(0, 3).map((tag) => `<span>${escapeHtml(tag)}</span>`).join('')}</div>
 			<div class="barber-card-footer">
 				${barber.phone ? `<a class="phone-label" href="tel:${escapeHtml(barber.phone)}">${escapeHtml(barber.phone)}</a><a class="whatsapp-link" href="https://wa.me/${escapeHtml(barber.phone.replace(/\D/g, ''))}" target="_blank" rel="noopener noreferrer">WhatsApp</a>` : ''}
 				${barber.bookingUrl ? `<a class="booking-link" href="${escapeHtml(barber.bookingUrl)}" target="_blank" rel="noopener noreferrer">Book a cut <span aria-hidden="true">↗</span></a>` : ''}</div>
-				<div class="barber-card-actions"><button class="review-button" type="button" data-view-reviews="${barber.id}">Reviews (${barber.reviewCount})</button><button class="review-button" type="button" data-review="${barber.id}">Write a review <span aria-hidden="true">↗</span></button></div>
+				<div class="barber-card-actions"><button class="review-button" type="button" data-follow="${barber.id}" aria-pressed="${isFollowing(barber.id)}">${isFollowing(barber.id) ? 'Following' : 'Follow'} · ${barber.followerCount}</button><button class="review-button" type="button" data-view-reviews="${barber.id}">Reviews (${barber.reviewCount})</button><button class="review-button" type="button" data-review="${barber.id}">Write a review <span aria-hidden="true">↗</span></button></div>
 			</div>
 		</article>`).join('');
 }
@@ -52,7 +73,7 @@ async function loadBarbers() {
 		barbers = data.barbers;
 		renderBarbers();
 	} catch (error) {
-		document.querySelector('#results-status').textContent = 'Could not reach the GoodCut API. Start the local server with npm start.';
+		document.querySelector('#results-status').textContent = 'Could not reach the GamCut API. Start the local server with npm start.';
 		document.querySelector('#empty-state').hidden = false;
 	}
 }
@@ -81,6 +102,27 @@ if (grid) {
 	}));
 	document.querySelector('#sort-select').addEventListener('change', renderBarbers);
 	grid.addEventListener('click', (event) => {
+		const followButton = event.target.closest('[data-follow]');
+		if (followButton) {
+			const barberId = Number(followButton.dataset.follow);
+			const following = !isFollowing(barberId);
+			followButton.disabled = true;
+			request(`/barbers/${barberId}/follow`, {
+				method: 'POST',
+				body: JSON.stringify({ followerKey: getFollowerKey(), following })
+			}).then(({ followerCount }) => {
+				const ids = followedBarberIds().filter((id) => id !== barberId);
+				if (following) ids.push(barberId);
+				localStorage.setItem('gamcut-following', JSON.stringify(ids));
+				const barber = barbers.find((item) => Number(item.id) === barberId);
+				if (barber) barber.followerCount = followerCount;
+				renderBarbers();
+			}).catch((error) => {
+				followButton.disabled = false;
+				followButton.textContent = error.message;
+			});
+			return;
+		}
 		const reviewsButton = event.target.closest('[data-view-reviews]');
 		if (reviewsButton) {
 			const barber = barbers.find((item) => String(item.id) === reviewsButton.dataset.viewReviews);
@@ -205,6 +247,8 @@ const barberForm = document.querySelector('#barber-form');
 					city: form.get('city'),
 					specialties,
 					phone: form.get('phone'),
+					accountEmail: form.get('accountEmail'),
+					password: form.get('password'),
 					bio: form.get('bio'),
 					imageData,
 					bookingUrl: form.get('bookingUrl'),
@@ -216,10 +260,113 @@ const barberForm = document.querySelector('#barber-form');
 			previewUrl = '';
 			imagePreview.hidden = true;
 			imagePreview.removeAttribute('src');
-			feedback.textContent = 'Profile submitted. It will appear after a GoodCut review.';
+			feedback.textContent = 'Profile submitted. Sign-in and posting unlock after GamCut approves your profile.';
 		} catch (error) {
 			feedback.textContent = error.message;
 			submitButton.disabled = false;
+		}
+	});
+}
+
+const barberLoginForm = document.querySelector('#barber-login-form');
+if (barberLoginForm) {
+	const dashboard = document.querySelector('#barber-dashboard');
+	const loginFeedback = document.querySelector('#barber-login-feedback');
+	const postFeedback = document.querySelector('#portfolio-post-feedback');
+	const postForm = document.querySelector('#portfolio-post-form');
+	const postsContainer = document.querySelector('#barber-own-posts');
+
+	async function loadOwnPosts() {
+		const { posts } = await request('/barber/posts');
+		postsContainer.innerHTML = posts.length ? posts.map((post) => `
+			<article class="barber-own-post" data-post-id="${post.id}">
+				<img src="${escapeHtml(post.imageUrl)}" alt="Portfolio work by this barber" loading="lazy">
+				<div><p>${escapeHtml(post.caption || 'Portfolio photo')}</p><time>${escapeHtml(post.createdAt)}</time>
+					<button class="review-button" type="button" data-delete-own-post="${post.id}">Delete photo</button>
+				</div>
+			</article>`).join('') : '<p class="reviews-loading">Your portfolio is ready. Share your first photo above.</p>';
+	}
+
+	async function showBarberDashboard() {
+		barberLoginForm.hidden = true;
+		dashboard.hidden = false;
+		const { barber } = await request('/barber/session');
+		document.querySelector('#barber-dashboard-name').textContent = barber.name;
+		document.querySelector('#barber-own-portfolio').href = `portfolio.html?id=${encodeURIComponent(barber.id)}`;
+		try { await loadOwnPosts(); }
+		catch (error) { postFeedback.textContent = error.message; }
+	}
+
+	request('/barber/session').then(({ authenticated, barber }) => {
+		if (authenticated) return showBarberDashboard();
+	}).catch((error) => { loginFeedback.textContent = error.message; });
+
+	barberLoginForm.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		const submitButton = barberLoginForm.querySelector('[type="submit"]');
+		const form = new FormData(barberLoginForm);
+		submitButton.disabled = true;
+		loginFeedback.textContent = 'Signing in…';
+		try {
+			await request('/barber/login', {
+				method: 'POST',
+				body: JSON.stringify({ email: form.get('email'), password: form.get('password') })
+			});
+			barberLoginForm.reset();
+			await showBarberDashboard();
+			loginFeedback.textContent = '';
+		} catch (error) {
+			loginFeedback.textContent = error.message;
+		} finally { submitButton.disabled = false; }
+	});
+
+	document.querySelector('#barber-logout').addEventListener('click', async () => {
+		try {
+			await request('/barber/logout', { method: 'POST', body: '{}' });
+			dashboard.hidden = true;
+			barberLoginForm.hidden = false;
+			loginFeedback.textContent = 'You are signed out.';
+		} catch (error) { loginFeedback.textContent = error.message; }
+	});
+
+	postForm.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		const file = document.querySelector('#portfolio-photo').files[0];
+		const submitButton = postForm.querySelector('[type="submit"]');
+		if (!file || !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+			postFeedback.textContent = 'Choose a JPEG, PNG, or WebP photo up to 2 MB.';
+			return;
+		}
+		submitButton.disabled = true;
+		postFeedback.textContent = 'Posting your photo…';
+		try {
+			const imageData = await new Promise((resolve, reject) => {
+				const reader = new FileReader();
+				reader.addEventListener('load', () => resolve(reader.result));
+				reader.addEventListener('error', () => reject(new Error('Could not read the selected photo.')));
+				reader.readAsDataURL(file);
+			});
+			await request('/barber/posts', {
+				method: 'POST',
+				body: JSON.stringify({ imageData, caption: document.querySelector('#portfolio-caption').value })
+			});
+			postForm.reset();
+			postFeedback.textContent = 'Photo posted to your portfolio.';
+			await loadOwnPosts();
+		} catch (error) { postFeedback.textContent = error.message; }
+		finally { submitButton.disabled = false; }
+	});
+
+	postsContainer.addEventListener('click', async (event) => {
+		const button = event.target.closest('[data-delete-own-post]');
+		if (!button || !window.confirm('Delete this portfolio photo?')) return;
+		button.disabled = true;
+		try {
+			await request(`/barber/posts/${button.dataset.deleteOwnPost}`, { method: 'DELETE' });
+			await loadOwnPosts();
+		} catch (error) {
+			postFeedback.textContent = error.message;
+			button.disabled = false;
 		}
 	});
 }

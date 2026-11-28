@@ -5,7 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f6f4ef">
     <meta name="description" content="Support local barbers through Wave Mobile Money or international card checkout.">
-    <title>Support GoodCut — Payment</title>
+    <title>Support GamCut — Payment</title>
+    <link rel="icon" href="gamcut-logo.svg" type="image/svg+xml">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -14,7 +15,7 @@
 </head>
 <body class="payment-page">
     <header class="site-header">
-        <a class="wordmark" href="index.html" aria-label="GoodCut home"><span class="brand-mark">g</span> goodcut<span class="wordmark-period">.</span></a>
+        <a class="wordmark" href="index.html" aria-label="GamCut home"><span class="brand-mark">G</span> GamCut<span class="wordmark-period">.</span></a>
         <nav class="main-nav" aria-label="Main navigation"><a href="index.html#directory">Find a barber</a><a href="index.html#community">Community</a><a href="Contact.html">Feedback</a></nav>
         <a class="button button-dark header-cta" href="index.html#community">Back to community</a>
     </header>
@@ -40,13 +41,13 @@
                 <p id="payment-feedback" class="payment-feedback" role="status" aria-live="polite"></p>
                 <section id="wave-payment" class="payment-method-panel">
                     <div id="wave-account-details" class="wave-account-details">
-                        <p>Send your chosen amount to the GoodCut Wave account. We’ll give you a reference for your transfer confirmation.</p>
+                        <p>Send your chosen amount to the GamCut Wave account. We’ll give you a reference for your transfer confirmation.</p>
                         <dl><div><dt>Account name</dt><dd id="wave-account-name">Loading…</dd></div><div><dt>Wave number</dt><dd id="wave-account-phone">Loading…</dd></div></dl>
                         <button class="button button-orange payment-action" id="start-wave-transfer" type="button">Show transfer steps <span aria-hidden="true">→</span></button>
                     </div>
                     <div id="wave-confirmation" class="wave-confirmation" hidden>
                         <p class="payment-instruction">Open Wave and send <strong id="wave-amount-due"></strong> to the account above. Keep the Wave transaction ID from your receipt.</p>
-                        <p class="tracking-reference">GoodCut reference <strong id="wave-tracking-reference"></strong></p>
+                        <p class="tracking-reference">GamCut reference <strong id="wave-tracking-reference"></strong></p>
                         <form id="wave-reference-form">
                             <label for="wave-transaction-reference">Wave transaction ID</label>
                             <input id="wave-transaction-reference" required maxlength="80" pattern="[A-Za-z0-9-]{6,80}" placeholder="Enter the ID from your Wave receipt">
@@ -55,13 +56,13 @@
                     </div>
                 </section>
                 <section id="card-payment" class="payment-method-panel" hidden>
-                    <p>Pay securely by card in US dollars. Your card details are entered on Stripe’s checkout page, never on GoodCut.</p>
+                    <p>Pay securely by card in US dollars. Your card details are entered on Stripe’s checkout page, never on GamCut.</p>
                     <button class="button button-orange payment-action" id="start-card-payment" type="button">Continue to card checkout <span aria-hidden="true">→</span></button>
                 </section>
             </section>
-            <aside class="payment-note"><span class="note-mark" aria-hidden="true">✳</span><p>GoodCut never asks for your Wave PIN or card number on this page. Wave transfer claims are reviewed before they are counted.</p></aside>
+            <aside class="payment-note"><span class="note-mark" aria-hidden="true">✳</span><p>GamCut never asks for your Wave PIN or card number on this page. Wave transfer claims are reviewed before they are counted.</p></aside>
         </section>
     </main>
-    <footer class="site-footer signup-footer"><a class="wordmark footer-wordmark" href="index.html"><span class="brand-mark">g</span> goodcut<span class="wordmark-period">.</span></a><p>Made for the neighborhood chair.</p><a href="index.html#directory">Back to GoodCut <span aria-hidden="true">↗</span></a></footer>
+    <footer class="site-footer signup-footer"><a class="wordmark footer-wordmark" href="index.html"><span class="brand-mark">G</span> GamCut<span class="wordmark-period">.</span></a><p>Made for the neighborhood chair.</p><a href="index.html#directory">Back to GamCut <span aria-hidden="true">↗</span></a></footer>
 </body>
 </html>

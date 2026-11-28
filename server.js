@@ -2,6 +2,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
 
 const root = __dirname;
 const port = Number(process.env.PORT || 3000);
@@ -116,6 +117,28 @@ async function initializeDatabase() {
       );
       ALTER TABLE barbers ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
       ALTER TABLE barbers ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'approved';
+      ALTER TABLE barbers ADD COLUMN IF NOT EXISTS account_email TEXT;
+      ALTER TABLE barbers ADD COLUMN IF NOT EXISTS password_hash TEXT;
+      ALTER TABLE barbers ADD COLUMN IF NOT EXISTS contact_verified BOOLEAN NOT NULL DEFAULT FALSE;
+      CREATE UNIQUE INDEX IF NOT EXISTS barbers_account_email ON barbers (LOWER(account_email)) WHERE account_email IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS barber_sessions (
+        token_hash TEXT PRIMARY KEY,
+        barber_id BIGINT NOT NULL REFERENCES barbers(id) ON DELETE CASCADE,
+        expires_at BIGINT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS barber_posts (
+        id BIGSERIAL PRIMARY KEY,
+        barber_id BIGINT NOT NULL REFERENCES barbers(id) ON DELETE CASCADE,
+        image_url TEXT NOT NULL,
+        caption TEXT NOT NULL DEFAULT '',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS barber_follows (
+        barber_id BIGINT NOT NULL REFERENCES barbers(id) ON DELETE CASCADE,
+        follower_hash TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (barber_id, follower_hash)
+      );
       ALTER TABLE donations ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'legacy';
       ALTER TABLE donations ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'GMD';
       ALTER TABLE donations ADD COLUMN IF NOT EXISTS wave_tracking_reference TEXT;
@@ -179,6 +202,28 @@ async function initializeDatabase() {
     const barberColumns = new Set(db.prepare('PRAGMA table_info(barbers)').all().map((column) => column.name));
     if (!barberColumns.has('email')) db.exec("ALTER TABLE barbers ADD COLUMN email TEXT NOT NULL DEFAULT ''");
     if (!barberColumns.has('status')) db.exec("ALTER TABLE barbers ADD COLUMN status TEXT NOT NULL DEFAULT 'approved'");
+    if (!barberColumns.has('account_email')) db.exec('ALTER TABLE barbers ADD COLUMN account_email TEXT');
+    if (!barberColumns.has('password_hash')) db.exec('ALTER TABLE barbers ADD COLUMN password_hash TEXT');
+    if (!barberColumns.has('contact_verified')) db.exec('ALTER TABLE barbers ADD COLUMN contact_verified INTEGER NOT NULL DEFAULT 0');
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS barbers_account_email ON barbers (LOWER(account_email)) WHERE account_email IS NOT NULL;
+      CREATE TABLE IF NOT EXISTS barber_sessions (
+        token_hash TEXT PRIMARY KEY,
+        barber_id INTEGER NOT NULL REFERENCES barbers(id) ON DELETE CASCADE,
+        expires_at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS barber_posts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        barber_id INTEGER NOT NULL REFERENCES barbers(id) ON DELETE CASCADE,
+        image_url TEXT NOT NULL,
+        caption TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS barber_follows (
+        barber_id INTEGER NOT NULL REFERENCES barbers(id) ON DELETE CASCADE,
+        follower_hash TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        PRIMARY KEY (barber_id, follower_hash)
+      );`);
     const donationColumns = new Set(db.prepare('PRAGMA table_info(donations)').all().map((column) => column.name));
     if (!donationColumns.has('payment_method')) db.exec("ALTER TABLE donations ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'legacy'");
     if (!donationColumns.has('currency')) db.exec("ALTER TABLE donations ADD COLUMN currency TEXT NOT NULL DEFAULT 'GMD'");
@@ -297,14 +342,11 @@ async function takeRateLimit(request, scope, identity, limit, windowMs) {
   const now = Date.now();
   const windowStart = Math.floor(now / windowMs) * windowMs;
   const bucketKey = crypto.createHmac('sha256', rateLimitSecret).update(`${scope}:${identity}`).digest('hex');
-  await db.prepare('DELETE FROM api_rate_limits WHERE window_start < ?').run(now - 24 * 60 * 60 * 1000);
-  const row = await db.prepare(`INSERT INTO api_rate_limits (bucket_key, window_start, count) VALUES (?, ?, 1)
+  db.prepare('DELETE FROM api_rate_limits WHERE window_start < ?').run(now - 24 * 60 * 60 * 1000);
+  const row = db.prepare(`INSERT INTO api_rate_limits (bucket_key, window_start, count) VALUES (?, ?, 1)
     ON CONFLICT(bucket_key) DO UPDATE SET
       window_start = excluded.window_start,
-      count = CASE WHEN api_rate_limits.window_start = excluded.window_start AND api_rate_limits.count < ?
-        THEN api_rate_limits.count + 1
-        WHEN api_rate_limits.window_start = excluded.window_start THEN api_rate_limits.count
-        ELSE 1 END
+      count = CASE WHEN api_rate_limits.window_start = excluded.window_start THEN MIN(api_rate_limits.count + 1, ?) ELSE 1 END
     RETURNING count`).get(bucketKey, windowStart, limit + 1);
   if (row.count > limit) {
     const retryAfter = Math.max(1, Math.ceil((windowStart + windowMs - now) / 1000));
@@ -320,31 +362,86 @@ function requireAdmin(request) {
   if (!match || !constantTimeTextEqual(expected, match[1])) throw Object.assign(new Error('Admin authorization required.'), { status: 401 });
 }
 
-async function listBarbers() {
-  const rows = await db.prepare(`SELECT b.*, COUNT(r.id) AS review_count, AVG(r.rating) AS average_rating
-    FROM barbers b LEFT JOIN reviews r ON r.barber_id = b.id WHERE b.status = 'approved' GROUP BY b.id ORDER BY b.created_at DESC`).all();
-  return rows.map((row) => ({
-    id: Number(row.id), name: row.name, shopName: row.shop_name, city: row.city, phone: row.phone,
-    specialties: JSON.parse(row.specialties), bio: row.bio, imageUrl: row.image_url, bookingUrl: row.booking_url,
-    rating: row.average_rating ? Number(row.average_rating) : 0, reviewCount: Number(row.review_count),
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16);
+  return new Promise((resolve, reject) => crypto.scrypt(password, salt, 64, (error, derivedKey) => {
+    if (error) return reject(error);
+    resolve(`${salt.toString('base64url')}.${derivedKey.toString('base64url')}`);
   }));
 }
 
-async function donationSummary() {
-  const rows = await db.prepare("SELECT currency, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count FROM donations WHERE status = 'paid' GROUP BY currency").all();
+async function passwordMatches(password, storedHash) {
+  const [saltText, hashText] = String(storedHash || '').split('.');
+  if (!saltText || !hashText) return false;
+  const salt = Buffer.from(saltText, 'base64url');
+  const expected = Buffer.from(hashText, 'base64url');
+  if (salt.length !== 16 || expected.length !== 64) return false;
+  const actual = await new Promise((resolve, reject) => crypto.scrypt(password, salt, expected.length, (error, derivedKey) => {
+    if (error) return reject(error);
+    resolve(derivedKey);
+  }));
+  return crypto.timingSafeEqual(expected, actual);
+}
+
+function sessionTokenHash(token) {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+function barberSessionToken(request) {
+  const cookieHeader = request.headers.cookie || '';
+  const match = cookieHeader.split(';').map((part) => part.trim()).find((part) => part.startsWith('gamcut_session='));
+  return match ? match.slice('gamcut_session='.length) : '';
+}
+
+async function authenticatedBarber(request) {
+  const token = barberSessionToken(request);
+  if (!/^[A-Za-z0-9_-]{40,60}$/.test(token)) return null;
+  return await db.prepare(`SELECT b.id, b.name, b.status FROM barber_sessions s
+    JOIN barbers b ON b.id = s.barber_id
+    WHERE s.token_hash = ? AND s.expires_at > ? AND b.status = 'approved'`).get(sessionTokenHash(token), Date.now());
+}
+
+function setBarberSessionCookie(response, token, maxAge) {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  response.setHeader('Set-Cookie', `gamcut_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`);
+}
+
+async function createBarberSession(response, barberId) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  const expiresAt = Date.now() + 14 * 24 * 60 * 60 * 1000;
+  await db.prepare('DELETE FROM barber_sessions WHERE expires_at <= ?').run(Date.now());
+  await db.prepare('INSERT INTO barber_sessions (token_hash, barber_id, expires_at) VALUES (?, ?, ?)')
+    .run(sessionTokenHash(token), barberId, expiresAt);
+  setBarberSessionCookie(response, token, 14 * 24 * 60 * 60);
+}
+
+async function listBarbers() {
+  const rows = await db.prepare(`SELECT b.*, (SELECT COUNT(*) FROM reviews r WHERE r.barber_id = b.id) AS review_count,
+      (SELECT AVG(rating) FROM reviews r WHERE r.barber_id = b.id) AS average_rating,
+      (SELECT COUNT(*) FROM barber_follows f WHERE f.barber_id = b.id) AS follower_count
+    FROM barbers b WHERE b.status = 'approved' ORDER BY b.created_at DESC`).all();
+  return rows.map((row) => ({
+    id: Number(row.id), name: row.name, shopName: row.shop_name, city: row.city, price: Number(row.price), phone: row.phone,
+    specialties: JSON.parse(row.specialties), bio: row.bio, imageUrl: row.image_url, bookingUrl: row.booking_url,
+    rating: row.average_rating ? Number(row.average_rating) : 0, reviewCount: Number(row.review_count),
+    followerCount: Number(row.follower_count), contactVerified: Boolean(row.contact_verified)
+  }));
+}
+
+function donationSummary() {
+  const rows = db.prepare("SELECT currency, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count FROM donations WHERE status = 'paid' GROUP BY currency").all();
   const totals = { GMD: 0, USD: 0 };
   let count = 0;
   for (const row of rows) {
-    if (Object.hasOwn(totals, row.currency)) totals[row.currency] = Number(row.total);
-    count += Number(row.count);
+    if (Object.hasOwn(totals, row.currency)) totals[row.currency] = row.total;
+    count += row.count;
   }
   return { total: totals.GMD, totals, count };
 }
 
-async function startCheckout(donationId, amount, name, host, forwardedProtocol) {
+async function startCheckout(donationId, amount, name, host) {
   let publicUrl;
-  const protocol = forwardedProtocol === 'https' ? 'https' : 'http';
-  try { publicUrl = new URL(process.env.PUBLIC_URL || `${protocol}://${host}`); }
+  try { publicUrl = new URL(process.env.PUBLIC_URL || `http://${host}`); }
   catch { throw new Error('Set PUBLIC_URL to your public site URL before enabling Stripe.'); }
   const localHost = ['localhost', '127.0.0.1', '::5001'].includes(publicUrl.hostname);
   if (!['http:', 'https:'].includes(publicUrl.protocol) || (!localHost && publicUrl.protocol !== 'https:')) {
@@ -357,7 +454,7 @@ async function startCheckout(donationId, amount, name, host, forwardedProtocol) 
     success_url: successUrl.toString(),
     cancel_url: cancelUrl.toString(),
     'line_items[0][price_data][currency]': 'usd',
-    'line_items[0][price_data][product_data][name]': 'GoodCut community support',
+    'line_items[0][price_data][product_data][name]': 'GamCut community support',
     'line_items[0][price_data][unit_amount]': String(amount * 100),
     'line_items[0][quantity]': '1',
     'metadata[donation_id]': String(donationId),
@@ -370,7 +467,7 @@ async function startCheckout(donationId, amount, name, host, forwardedProtocol) 
   });
   const session = await result.json();
   if (!result.ok) throw new Error(session.error?.message || 'Payment setup failed. Please try again later.');
-  await db.prepare("UPDATE donations SET status = 'pending', stripe_session_id = ? WHERE id = ? AND payment_method = 'stripe'").run(session.id, donationId);
+  db.prepare("UPDATE donations SET status = 'pending', stripe_session_id = ? WHERE id = ? AND payment_method = 'stripe'").run(session.id, donationId);
   return session.url;
 }
 
@@ -415,24 +512,72 @@ async function handleApi(request, response, url) {
   }
   if (request.method === 'GET' && route === '/api/admin/barbers/pending') {
     requireAdmin(request);
-    const rows = await db.prepare(`SELECT id, name, shop_name AS "shopName", city, phone, specialties, bio, image_url AS "imageUrl", created_at AS "createdAt"
-      FROM barbers WHERE status = 'pending' ORDER BY created_at ASC`).all();
-    const barbers = rows.map((barber) => ({ ...barber, id: Number(barber.id), specialties: JSON.parse(barber.specialties) }));
+    const barbers = (await db.prepare(`SELECT id, name, shop_name AS shopName, city, price, phone, account_email AS accountEmail,
+      contact_verified AS contactVerified, specialties, bio, image_url AS imageUrl, created_at AS createdAt
+      FROM barbers WHERE status = 'pending' ORDER BY created_at ASC`).all()).map((barber) => ({
+      ...barber, id: Number(barber.id), contactVerified: Boolean(barber.contactVerified), specialties: JSON.parse(barber.specialties)
+    }));
     return sendJson(response, 200, { barbers });
+  }
+  if (request.method === 'GET' && route === '/api/admin/barbers') {
+    requireAdmin(request);
+    const barbers = await db.prepare(`SELECT id, name, shop_name AS shopName, city, phone, account_email AS accountEmail,
+      image_url AS imageUrl, status, contact_verified AS contactVerified, created_at AS createdAt
+      FROM barbers ORDER BY created_at DESC, id DESC`).all();
+    barbers.forEach((barber) => {
+      barber.id = Number(barber.id);
+      barber.contactVerified = Boolean(barber.contactVerified);
+    });
+    return sendJson(response, 200, { barbers });
+  }
+  const verificationMatch = route.match(/^\/api\/admin\/barbers\/(\d+)\/verification$/);
+  if (request.method === 'POST' && verificationMatch) {
+    requireAdmin(request);
+    const body = await readJson(request);
+    if (typeof body.contactVerified !== 'boolean') throw Object.assign(new Error('Choose whether the barber contact has been checked.'), { status: 400 });
+    const verifiedValue = databaseUrl ? body.contactVerified : Number(body.contactVerified);
+    const result = await db.prepare("UPDATE barbers SET contact_verified = ? WHERE id = ? AND status IN ('pending', 'approved')")
+      .run(verifiedValue, Number(verificationMatch[1]));
+    if (!result.changes) throw Object.assign(new Error('Barber profile not found.'), { status: 404 });
+    return sendJson(response, 200, { contactVerified: body.contactVerified });
+  }
+  const deleteBarberMatch = route.match(/^\/api\/admin\/barbers\/(\d+)$/);
+  if (request.method === 'DELETE' && deleteBarberMatch) {
+    requireAdmin(request);
+    const barberId = Number(deleteBarberMatch[1]);
+    const barber = await db.prepare('SELECT image_url AS imageUrl FROM barbers WHERE id = ?').get(barberId);
+    if (!barber) throw Object.assign(new Error('Barber profile not found.'), { status: 404 });
+    const postImages = await db.prepare('SELECT image_url AS imageUrl FROM barber_posts WHERE barber_id = ?').all(barberId);
+    await db.prepare('DELETE FROM barbers WHERE id = ?').run(barberId);
+    for (const image of [barber, ...postImages]) {
+      if (image.imageUrl.startsWith('/uploads/')) {
+        try { await fs.promises.unlink(path.join(root, 'uploads', path.basename(image.imageUrl))); }
+        catch (error) {
+          if (error.code !== 'ENOENT') console.error(`Could not remove barber image ${image.imageUrl}: ${error.message}`);
+        }
+      }
+    }
+    return sendJson(response, 200, { deleted: true });
   }
   const moderationMatch = route.match(/^\/api\/admin\/barbers\/(\d+)\/decision$/);
   if (request.method === 'POST' && moderationMatch) {
     requireAdmin(request);
     const body = await readJson(request);
     if (!['approved', 'rejected'].includes(body.status)) throw Object.assign(new Error('Decision must be approved or rejected.'), { status: 400 });
-    const result = await db.prepare("UPDATE barbers SET status = ? WHERE id = ? AND status = 'pending'").run(body.status, Number(moderationMatch[1]));
+    const barberId = Number(moderationMatch[1]);
+    const pendingBarber = await db.prepare("SELECT contact_verified FROM barbers WHERE id = ? AND status = 'pending'").get(barberId);
+    if (!pendingBarber) throw Object.assign(new Error('Pending barber profile not found.'), { status: 404 });
+    if (body.status === 'approved' && !pendingBarber.contact_verified) {
+      throw Object.assign(new Error('Call the submitted contact number and mark it checked before approving this profile.'), { status: 400 });
+    }
+    const result = await db.prepare("UPDATE barbers SET status = ? WHERE id = ? AND status = 'pending'").run(body.status, barberId);
     if (!result.changes) throw Object.assign(new Error('Pending barber profile not found.'), { status: 404 });
     return sendJson(response, 200, { status: body.status });
   }
   if (request.method === 'GET' && route === '/api/admin/donations/pending') {
     requireAdmin(request);
-    const donations = await db.prepare(`SELECT id, name, amount, currency, wave_tracking_reference AS "trackingReference",
-      wave_transaction_reference AS "transactionReference", created_at AS "createdAt"
+    const donations = await db.prepare(`SELECT id, name, amount, currency, wave_tracking_reference AS trackingReference,
+      wave_transaction_reference AS transactionReference, created_at AS createdAt
       FROM donations WHERE payment_method = 'wave' AND status = 'review' ORDER BY created_at ASC`).all();
     donations.forEach((donation) => { donation.id = Number(donation.id); donation.amount = Number(donation.amount); });
     return sendJson(response, 200, { donations });
@@ -448,6 +593,107 @@ async function handleApi(request, response, url) {
     return sendJson(response, 200, { status: body.status });
   }
   if (request.method === 'GET' && route === '/api/barbers') return sendJson(response, 200, { barbers: await listBarbers() });
+  const portfolioMatch = route.match(/^\/api\/barbers\/(\d+)\/portfolio$/);
+  if (request.method === 'GET' && portfolioMatch) {
+    const barberId = Number(portfolioMatch[1]);
+    const barber = await db.prepare(`SELECT id, name, shop_name AS shopName, city, phone, specialties, bio,
+      image_url AS imageUrl, booking_url AS bookingUrl, contact_verified AS contactVerified
+      FROM barbers WHERE id = ? AND status = 'approved'`).get(barberId);
+    if (!barber) throw Object.assign(new Error('This barber portfolio is not available.'), { status: 404 });
+    const [posts, counts] = await Promise.all([
+      db.prepare(`SELECT id, image_url AS imageUrl, caption, created_at AS createdAt
+        FROM barber_posts WHERE barber_id = ? ORDER BY created_at DESC, id DESC`).all(barberId),
+      db.prepare('SELECT COUNT(*) AS followerCount FROM barber_follows WHERE barber_id = ?').get(barberId)
+    ]);
+    barber.id = Number(barber.id);
+    barber.contactVerified = Boolean(barber.contactVerified);
+    barber.specialties = JSON.parse(barber.specialties);
+    return sendJson(response, 200, { barber, posts, followerCount: Number(counts.followerCount) });
+  }
+  const followMatch = route.match(/^\/api\/barbers\/(\d+)\/follow$/);
+  if (request.method === 'POST' && followMatch) {
+    const body = await readJson(request, 8 * 1024);
+    await takeRateLimit(request, 'barber-follow-ip', requestIdentity(request), 60, 60 * 60 * 1000);
+    const followerKey = cleanString(body.followerKey, 36, 'Follower key', true);
+    if (!/^[\da-f-]{36}$/i.test(followerKey) || typeof body.following !== 'boolean') {
+      throw Object.assign(new Error('Choose whether to follow this barber.'), { status: 400 });
+    }
+    const barberId = Number(followMatch[1]);
+    if (!await db.prepare("SELECT id FROM barbers WHERE id = ? AND status = 'approved'").get(barberId)) {
+      throw Object.assign(new Error('This barber is not available.'), { status: 404 });
+    }
+    const followerHash = crypto.createHash('sha256').update(followerKey).digest('hex');
+    if (body.following) {
+      await db.prepare('INSERT INTO barber_follows (barber_id, follower_hash) VALUES (?, ?) ON CONFLICT (barber_id, follower_hash) DO NOTHING')
+        .run(barberId, followerHash);
+    } else {
+      await db.prepare('DELETE FROM barber_follows WHERE barber_id = ? AND follower_hash = ?').run(barberId, followerHash);
+    }
+    const counts = await db.prepare('SELECT COUNT(*) AS followerCount FROM barber_follows WHERE barber_id = ?').get(barberId);
+    return sendJson(response, 200, { following: body.following, followerCount: Number(counts.followerCount) });
+  }
+  if (request.method === 'GET' && route === '/api/barber/session') {
+    const barber = await authenticatedBarber(request);
+    return sendJson(response, 200, { authenticated: Boolean(barber), barber: barber ? { id: Number(barber.id), name: barber.name } : null });
+  }
+  if (request.method === 'POST' && route === '/api/barber/login') {
+    const body = await readJson(request, 8 * 1024);
+    await takeRateLimit(request, 'barber-login-ip', requestIdentity(request), 10, 60 * 60 * 1000);
+    const email = cleanString(body.email, 254, 'Email', true).toLowerCase();
+    const password = cleanString(body.password, 200, 'Password', true);
+    const barber = await db.prepare('SELECT id, status, password_hash FROM barbers WHERE LOWER(account_email) = ?').get(email);
+    if (!barber || barber.status !== 'approved' || !await passwordMatches(password, barber.password_hash)) {
+      throw Object.assign(new Error('Email, password, or profile approval status is incorrect.'), { status: 401 });
+    }
+    await createBarberSession(response, Number(barber.id));
+    return sendJson(response, 200, { authenticated: true });
+  }
+  if (request.method === 'POST' && route === '/api/barber/logout') {
+    const token = barberSessionToken(request);
+    if (token) await db.prepare('DELETE FROM barber_sessions WHERE token_hash = ?').run(sessionTokenHash(token));
+    setBarberSessionCookie(response, '', 0);
+    return sendJson(response, 200, { loggedOut: true });
+  }
+  if (request.method === 'POST' && route === '/api/barber/posts') {
+    const barber = await authenticatedBarber(request);
+    if (!barber) throw Object.assign(new Error('Sign in with an approved barber account to post work.'), { status: 401 });
+    const body = await readJson(request, 3 * 1024 * 1024);
+    const imageData = cleanString(body.imageData, 3 * 1024 * 1024, 'Portfolio photo', true);
+    const caption = cleanString(body.caption, 500, 'Caption');
+    const imageUrl = await saveProfileImage(imageData);
+    try {
+      const result = await db.prepare('INSERT INTO barber_posts (barber_id, image_url, caption) VALUES (?, ?, ?)')
+        .run(Number(barber.id), imageUrl, caption);
+      return sendJson(response, 201, { post: { id: Number(result.lastInsertRowid), imageUrl, caption, createdAt: new Date().toISOString() } });
+    } catch (error) {
+      if (imageUrl.startsWith('/uploads/')) await fs.promises.unlink(path.join(root, 'uploads', path.basename(imageUrl))).catch(() => {});
+      throw error;
+    }
+  }
+  if (request.method === 'GET' && route === '/api/barber/posts') {
+    const barber = await authenticatedBarber(request);
+    if (!barber) throw Object.assign(new Error('Sign in with an approved barber account to manage posts.'), { status: 401 });
+    const posts = await db.prepare(`SELECT id, image_url AS imageUrl, caption, created_at AS createdAt
+      FROM barber_posts WHERE barber_id = ? ORDER BY created_at DESC, id DESC`).all(Number(barber.id));
+    return sendJson(response, 200, { posts });
+  }
+  const barberPostMatch = route.match(/^\/api\/barber\/posts\/(\d+)$/);
+  if (request.method === 'DELETE' && barberPostMatch) {
+    const barber = await authenticatedBarber(request);
+    if (!barber) throw Object.assign(new Error('Sign in with an approved barber account to manage posts.'), { status: 401 });
+    const postId = Number(barberPostMatch[1]);
+    const post = await db.prepare('SELECT id, image_url AS imageUrl FROM barber_posts WHERE id = ? AND barber_id = ?')
+      .get(postId, Number(barber.id));
+    if (!post) throw Object.assign(new Error('Portfolio post not found.'), { status: 404 });
+    await db.prepare('DELETE FROM barber_posts WHERE id = ? AND barber_id = ?').run(postId, Number(barber.id));
+    if (post.imageUrl.startsWith('/uploads/')) {
+      try { await fs.promises.unlink(path.join(root, 'uploads', path.basename(post.imageUrl))); }
+      catch (error) {
+        if (error.code !== 'ENOENT') console.error(`Could not remove barber post image ${post.imageUrl}: ${error.message}`);
+      }
+    }
+    return sendJson(response, 200, { deleted: true });
+  }
   if (request.method === 'POST' && route === '/api/barbers') {
     const body = await readJson(request, 3 * 1024 * 1024);
     if (cleanString(body.website, 200, 'Website')) throw Object.assign(new Error('Unable to submit this profile.'), { status: 400 });
@@ -459,15 +705,26 @@ async function handleApi(request, response, url) {
     const specialties = [...new Set(body.specialties.map((item) => cleanString(item, 35, 'Specialty', true)))];
     const bio = cleanString(body.bio, 600, 'Bio');
     const phone = normalizePhone(body.phone);
+    const accountEmail = cleanString(body.accountEmail, 254, 'Account email', true).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(accountEmail)) throw Object.assign(new Error('Enter a valid email address.'), { status: 400 });
+    const password = cleanString(body.password, 200, 'Password', true);
+    if (password.length < 12) throw Object.assign(new Error('Password must be at least 12 characters.'), { status: 400 });
+    if (await db.prepare('SELECT id FROM barbers WHERE LOWER(account_email) = ?').get(accountEmail)) {
+      throw Object.assign(new Error('An account already uses that email address.'), { status: 409 });
+    }
+    const passwordHash = await hashPassword(password);
     const bookingUrl = safeUrl(body.bookingUrl, 'Booking URL');
     const imageData = cleanString(body.imageData, 3 * 1024 * 1024, 'Profile photo');
     const imageUrl = await saveProfileImage(imageData);
     try {
-      const result = await db.prepare(`INSERT INTO barbers (name, shop_name, city, price, specialties, phone, bio, image_url, booking_url, status)
-        VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, 'pending')`).run(name, shopName, city, JSON.stringify(specialties), phone, bio, imageUrl, bookingUrl);
-      return sendJson(response, 202, { submitted: true, status: 'pending', barberId: Number(result.lastInsertRowid), message: 'Your profile was submitted for review.' });
+      const result = await db.prepare(`INSERT INTO barbers (name, shop_name, city, price, specialties, phone, bio, image_url, booking_url, status, account_email, password_hash)
+        VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, 'pending', ?, ?)`).run(name, shopName, city, JSON.stringify(specialties), phone, bio, imageUrl, bookingUrl, accountEmail, passwordHash);
+      return sendJson(response, 202, { submitted: true, status: 'pending', barberId: Number(result.lastInsertRowid), message: 'Your profile was submitted for review. Sign-in unlocks after approval.' });
     } catch (error) {
       if (imageUrl.startsWith('/uploads/')) await fs.promises.unlink(path.join(root, 'uploads', path.basename(imageUrl))).catch(() => {});
+      if (error.code === '23505' || /UNIQUE constraint failed/i.test(error.message)) {
+        throw Object.assign(new Error('An account already uses that email address.'), { status: 409 });
+      }
       throw error;
     }
   }
@@ -610,14 +867,14 @@ function listenOnAvailablePort(candidate, attempts = 0) {
       listenOnAvailablePort(candidate + 1, attempts + 1);
       return;
     }
-    console.error(`Could not start GoodCut on port ${candidate}: ${error.message}`);
+    console.error(`Could not start GamCut on port ${candidate}: ${error.message}`);
     void db.close();
     process.exitCode = 1;
   };
   const onListening = () => {
     server.removeListener('error', onError);
     const address = server.address();
-    console.log(`GoodCut is listening on port ${address.port}`);
+    console.log(`GamCut is listening on port ${address.port}`);
   };
   server.once('error', onError);
   server.once('listening', onListening);
@@ -630,7 +887,7 @@ if (require.main === module) {
   ready.then(() => {
     listenOnAvailablePort(port);
   }).catch((error) => {
-    console.error(`Could not initialize the GoodCut database: ${error.message}`);
+    console.error(`Could not initialize the GamCut database: ${error.message}`);
     process.exitCode = 1;
     return db.close();
   }).catch((error) => {

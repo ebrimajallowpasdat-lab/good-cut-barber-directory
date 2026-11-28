@@ -4,9 +4,10 @@
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<meta name="theme-color" content="#f6f4ef">
-	<meta name="description" content="Find your next great barber. Explore local barbers, compare reviews, and book your Salon.">
-	<title>GoodCut — Find your people</title>
+	<meta name="description" content="Find your next great barber on GamCut. Explore local barbers, compare reviews, and book a cut.">
+	<title>GamCut — Find your people</title>
 	<link rel="preconnect" href="https://fonts.googleapis.com">
+	<link rel="icon" href="gamcut-logo.svg" type="image/svg+xml">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 	<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 	<link rel="stylesheet" href="style.css">
@@ -14,7 +15,7 @@
 </head>
 <body>
 	<header class="site-header">
-		<a class="wordmark" href="index.html" aria-label="GoodCut home"><span class="brand-mark">g</span> goodcut<span class="wordmark-period">.</span></a>
+		<a class="wordmark" href="index.html" aria-label="GamCut home"><span class="brand-mark">G</span> GamCut<span class="wordmark-period">.</span></a>
 		<nav class="main-nav" aria-label="Main navigation">
 			<a class="nav-current" href="#find">Find a barber</a>
 			<a href="#community">Community</a>
@@ -37,7 +38,7 @@
 			</div>
 
 			<div class="hero-visual">
-				<img src="/goodcut-logo.svg" alt="GoodCut logo">
+				<img src="/dist/Logo Header.webp" alt="GamCut barber directory">
 				<div class="image-sticker"><span class="sticker-star">✳</span><span>GOOD CUTS<br>LIVE HERE</span></div>
 				<div class="hero-caption"><span class="caption-dot"></span> The neighborhood Salon, reimagined.</div>
 			</div>
@@ -48,8 +49,13 @@
 			<div class="section-heading">
 				<div><p class="eyebrow">THE LOCAL LINEUP</p><h2>Find your kind of cut.</h2></div>
 				<p class="section-note">Real independents. Real reviews.<br>Your next regular is out there.</p>
-			</div><br>
-
+			</div>
+			<div class="directory-toolbar">
+				<div class="filter-tabs" role="group" aria-label="Filter barbers by specialty">
+					<button class="filter-chip is-active" type="button" data-filter="all">Everyone</button>
+					<button class="filter-chip" type="button" data-filter="fade">Fades</button>
+					<button class="filter-chip" type="button" data-filter="beard">Beards</button>
+					<button class="filter-chip" type="button" data-filter="natural">Natural hair</button>
 				</div>
 				<label class="sort-control">Sort <select id="sort-select" aria-label="Sort barbers"><option value="rating">Top rated</option><option value="name">Name A–Z</option></select></label>
 			</div>
@@ -64,7 +70,7 @@
 				<form class="donation-box" id="donation-form">
 					<div class="donation-topline"><span>THE COMMUNITY JAR</span><span class="jar-mark">✳</span></div>
 					<h3>Back the good ones.</h3>
-					<p>Choose a contribution to support the GoodCut community.</p>
+					<p>Choose a contribution to support the GamCut community.</p>
 					<div class="amount-options" role="group" aria-label="Choose donation amount">
 						<button type="button" class="amount-option" data-amount="5">D5</button><button type="button" class="amount-option is-selected" data-amount="10">D10</button><button type="button" class="amount-option" data-amount="20">D20</button><label class="custom-amount"><span>D</span><input id="custom-amount" type="number" min="1" max="500" placeholder="1.." aria-label="Custom donation amount"></label>
 					</div>
@@ -78,7 +84,7 @@
 		</section>
 	</main>
 
-	<footer class="site-footer"><a class="wordmark footer-wordmark" href="#find"><span class="brand-mark">g</span> goodcut<span class="wordmark-period">.</span></a><p>Made for the neighborhood Salons.</p><a href="Contact.html">Send developer feedback <span aria-hidden="true">↗</span></a><a href="add.html">Barber? Put yourself on the map <span aria-hidden="true">↗</span></a></footer>
+	<footer class="site-footer"><a class="wordmark footer-wordmark" href="#find"><span class="brand-mark">G</span> GamCut<span class="wordmark-period">.</span></a><p>Made for the neighborhood barbers.</p><a href="Contact.html">Send developer feedback <span aria-hidden="true">↗</span></a><a href="add.html">Barber? Put yourself on the map <span aria-hidden="true">↗</span></a></footer>
 
 	<dialog class="review-dialog" id="review-dialog">
 		<form class="review-form" id="review-form">

@@ -5,6 +5,7 @@ uploads/
 .env
 .env.*
 !.env.example
+admin.env
 *.sqlite
 *.sqlite-*
 recovered*.sqlite
